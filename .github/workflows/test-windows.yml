@@ -32,3 +32,16 @@ jobs:
         with:
           name: zrzuty
           path: t/*.png
+      - name: Podgląd zrzutów w dzienniku
+        if: always()
+        shell: bash
+        run: |
+          python - <<'P'
+          import glob, base64, io, subprocess, sys
+          subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'pillow'])
+          from PIL import Image
+          for f in sorted(glob.glob('t/*.png')):
+              b = io.BytesIO(); Image.open(f).convert('RGB').save(b, 'JPEG', quality=60)
+              s = base64.b64encode(b.getvalue()).decode()
+              for i in range(0, len(s), 4000): print('ZRZUT', f[2:].replace('\\', ''), s[i:i+4000])
+          P
