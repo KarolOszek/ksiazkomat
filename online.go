@@ -158,6 +158,27 @@ func matches(b core.Book, q string) bool {
 	return true
 }
 
+// complete zamienia początki słów na całe słowa z najlepszej podpowiedzi ("mróz urw" na "mróz urwisko"),
+// bo katalog biblioteki i sklep nie rozumieją urwanych słów.
+func complete(q string, best []core.Book) string {
+	if len(best) == 0 {
+		return q
+	}
+	words := strings.Fields(best[0].Title + " " + best[0].Author)
+	var out []string
+	for _, t := range strings.Fields(core.Fold(q)) {
+		full := t
+		for _, w := range words {
+			if strings.HasPrefix(core.Fold(w), t) {
+				full = strings.Trim(w, `.,:;!?"„”()`)
+				break
+			}
+		}
+		out = append(out, full)
+	}
+	return strings.Join(out, " ")
+}
+
 type liveResult struct {
 	Books  []core.Book `json:"books"`
 	Failed int         `json:"failed"` // ile źródeł nie odpowiedziało
@@ -170,9 +191,14 @@ func (a *App) searchLive(ctx context.Context, q string) liveResult {
 	srcs := []func(context.Context, string) ([]core.Book, error){searchBN, searchApple, searchOL}
 	res := make([][]core.Book, len(srcs))
 	errs := make([]error, len(srcs))
+	full := complete(q, a.idx.Search(q, 1, time.Now().Year()))
 	var wg sync.WaitGroup
 	for i, f := range srcs {
-		wg.Go(func() { res[i], errs[i] = f(ctx, q) })
+		term := full
+		if i == 2 { // Open Library przyjmuje początki słów
+			term = q
+		}
+		wg.Go(func() { res[i], errs[i] = f(ctx, term) })
 	}
 	wg.Wait()
 	out := liveResult{Books: []core.Book{}, Total: len(srcs)}
