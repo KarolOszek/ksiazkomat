@@ -24,7 +24,7 @@ $pa = Until { Get-Content "$d/pokaz/okno.txt" }
 Check 'pokaz otwarty osobno' (Until { (Invoke-RestMethod "http://$pa/api/library").books.Count -gt 25 })
 Start-Sleep 25; Shot '2-pokaz'
 Check 'prawdziwa lista bez zmian' ((Invoke-RestMethod "$u/api/library").books.Count -eq 1)
-Check 'widzi aktualizację' (Until { (Invoke-RestMethod "$u/api/status").update.version -eq '1.1.0' })
+Check 'widzi aktualizację' (Until { Invoke-RestMethod "$u/api/update/check" -Method Post -Headers $h | Out-Null; (Invoke-RestMethod "$u/api/status").update.version -eq '1.1.0' })
 Invoke-RestMethod "$u/api/update" -Method Post -Headers $h | Out-Null
 Check 'zaktualizował się sam' (Until { (Invoke-RestMethod "$u/api/status").version -eq '1.1.0' })
 Check 'lista przetrwała aktualizację' ((Invoke-RestMethod "$u/api/library").books.Count -eq 1)

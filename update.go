@@ -94,8 +94,11 @@ func (a *App) watchUpdates() {
 		}
 	}
 	for {
-		a.findUpdate(context.Background())
-		time.Sleep(6 * time.Hour)
+		wait := 6 * time.Hour
+		if a.findUpdate(context.Background()) != nil {
+			wait = 10 * time.Minute
+		}
+		time.Sleep(wait)
 	}
 }
 
