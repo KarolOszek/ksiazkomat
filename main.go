@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -218,7 +219,7 @@ func (a *App) retryCovers() {
 	}
 	a.store.mu.Lock()
 	var todo []ReadBook
-	for _, b := range a.store.lib.Books {
+	for _, b := range slices.Concat(a.store.lib.Want, a.store.lib.Books) {
 		if b.Cover == "" {
 			todo = append(todo, b)
 		}
@@ -399,7 +400,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /api/export.csv", a.exportCSV)
 	m.HandleFunc("GET /api/backup.json", a.backup)
 
-	m.HandleFunc("POST /api/books", func(w http.ResponseWriter, r *http.Request) {
+	add := func(w http.ResponseWriter, r *http.Request, want bool) {
 		var in struct {
 			ReadBook
 			CoverURL string `json:"coverUrl"`
@@ -413,13 +414,21 @@ func (a *App) routes() http.Handler {
 		if !reCoverName.MatchString(b.Cover) {
 			b.Cover = ""
 		}
-		if err := validBook(&b); err != nil {
+		check := validBook
+		if want {
+			check, b.Date = validWant, ""
+		}
+		if err := check(&b); err != nil {
 			fail(w, err)
 			return
 		}
 		err := a.store.update(func(l *Library) error {
 			b.ID = a.store.newID()
-			l.Books = append(l.Books, b)
+			if want {
+				l.Want = append(l.Want, b)
+			} else {
+				l.Books = append(l.Books, b)
+			}
 			return nil
 		})
 		if err != nil {
@@ -430,6 +439,51 @@ func (a *App) routes() http.Handler {
 			go a.attachCover(b, in.CoverURL)
 		}
 		reply(w, b)
+	}
+	m.HandleFunc("POST /api/books", func(w http.ResponseWriter, r *http.Request) { add(w, r, false) })
+	m.HandleFunc("POST /api/want", func(w http.ResponseWriter, r *http.Request) { add(w, r, true) })
+	m.HandleFunc("DELETE /api/want/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.store.update(func(l *Library) error { take(&l.Want, r.PathValue("id")); return nil }); err != nil {
+			fail(w, err)
+			return
+		}
+		a.library(w)
+	})
+	// Przeniesienie między listami to jeden zapis, więc książka nie zginie ani się nie podwoi.
+	m.HandleFunc("POST /api/want/{id}/read", func(w http.ResponseWriter, r *http.Request) {
+		err := a.store.update(func(l *Library) error {
+			b, ok := take(&l.Want, r.PathValue("id"))
+			if !ok {
+				return errors.New("Tej książki nie ma już na liście.")
+			}
+			b.Date, b.Added = r.URL.Query().Get("date"), time.Now().UnixMilli()
+			if err := validBook(&b); err != nil {
+				return err
+			}
+			l.Books = append(l.Books, b)
+			return nil
+		})
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		a.library(w)
+	})
+	m.HandleFunc("POST /api/books/{id}/unread", func(w http.ResponseWriter, r *http.Request) {
+		err := a.store.update(func(l *Library) error {
+			b, ok := take(&l.Books, r.PathValue("id"))
+			if !ok {
+				return errors.New("Tej książki nie ma już na liście.")
+			}
+			b.Date = ""
+			l.Want = append(l.Want, b)
+			return nil
+		})
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		a.library(w)
 	})
 	m.HandleFunc("PUT /api/books/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in ReadBook
@@ -437,14 +491,17 @@ func (a *App) routes() http.Handler {
 			fail(w, err)
 			return
 		}
-		if err := validBook(&in); err != nil {
-			fail(w, err)
-			return
-		}
 		err := a.store.update(func(l *Library) error {
 			b := l.find(r.PathValue("id"))
 			if b == nil {
 				return errors.New("Tej książki nie ma już na liście.")
+			}
+			check := validBook
+			if l.findWant(b.ID) != nil {
+				check, in.Date = validWant, ""
+			}
+			if err := check(&in); err != nil {
+				return err
 			}
 			in.ID, in.Cover, in.Added = b.ID, b.Cover, b.Added
 			*b = in
@@ -614,7 +671,7 @@ type backupFile struct {
 
 func (a *App) backup(w http.ResponseWriter, r *http.Request) {
 	b := backupFile{"ksiazkomat", a.snapshot(), map[string][]byte{}}
-	for _, x := range b.Library.Books {
+	for _, x := range slices.Concat(b.Library.Books, b.Library.Want) {
 		if reCoverName.MatchString(x.Cover) {
 			if raw, err := os.ReadFile(filepath.Join(a.dir, "okladki", x.Cover)); err == nil {
 				b.Covers[x.Cover] = raw
@@ -641,11 +698,15 @@ func (a *App) restore(w http.ResponseWriter, r *http.Request) {
 	added := 0
 	err := a.store.update(func(l *Library) error {
 		have := map[string]bool{}
-		for _, b := range l.Books {
+		for _, b := range slices.Concat(l.Books, l.Want) {
 			have[b.ID] = true
 		}
-		for _, b := range in.Library.Books {
-			if have[b.ID] || validBook(&b) != nil {
+		for i, b := range slices.Concat(in.Library.Books, in.Library.Want) {
+			check, list := validBook, &l.Books
+			if i >= len(in.Library.Books) {
+				check, list = validWant, &l.Want
+			}
+			if have[b.ID] || check(&b) != nil {
 				continue
 			}
 			if !regexp.MustCompile(`^k\d+$`).MatchString(b.ID) {
@@ -655,7 +716,7 @@ func (a *App) restore(w http.ResponseWriter, r *http.Request) {
 				b.Cover = ""
 			}
 			have[b.ID] = true
-			l.Books = append(l.Books, b)
+			*list = append(*list, b)
 			added++
 		}
 		for y, g := range in.Library.Goals {

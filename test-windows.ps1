@@ -19,6 +19,8 @@ Check 'okno Edge jest otwarte' (Until { Get-Process msedge -ErrorAction Silently
 $b = @{ title = 'Lalka'; author = 'Bolesław Prus'; genre = 'Powieść'; pages = 730; date = (Get-Date -Format 'yyyy-MM-dd') } | ConvertTo-Json
 Invoke-RestMethod "$u/api/books" -Method Post -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes($b)) | Out-Null
 Check 'książka zapisana na dysku' ((Get-Content "$d/ksiazki.json" -Raw -Encoding utf8) -like '*Bolesław Prus*')
+$w = @{ title = 'Hobbit'; author = 'J. R. R. Tolkien'; genre = 'Fantasy'; pages = 348 } | ConvertTo-Json
+Invoke-RestMethod "$u/api/want" -Method Post -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes($w)) | Out-Null
 Start-Sleep 5; Shot '1-program'
 Invoke-RestMethod "$u/api/demo" -Method Post -Headers $h | Out-Null
 $pa = Until { Get-Content "$d/pokaz/okno.txt" }
@@ -36,6 +38,7 @@ Check 'widzi aktualizację' (Until { Invoke-RestMethod "$u/api/update/check" -Me
 Invoke-RestMethod "$u/api/update" -Method Post -Headers $h | Out-Null
 Check 'zaktualizował się sam' (Until { (Invoke-RestMethod "$u/api/status").version -eq '1.1.0' })
 Check 'lista przetrwała aktualizację' ((Invoke-RestMethod "$u/api/library").books.Count -eq 1)
+Check 'lista do przeczytania przetrwała aktualizację' ((Invoke-RestMethod "$u/api/library").want.Count -eq 1)
 Check 'stary plik posprzątany' (Until { -not (Test-Path t/*.stary*) } 20)
 Start-Sleep 12
 Check 'okno przejęte przez nową wersję' ((Invoke-RestMethod "$u/api/status").version -eq '1.1.0')

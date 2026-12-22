@@ -68,6 +68,18 @@ func seedDemo(dir string) error {
 			}
 			l.Books = append(l.Books, b)
 		}
+		for i, d := range []ReadBook{
+			{Title: "Księgi Jakubowe", Author: "Olga Tokarczuk", Genre: "Powieść historyczna", Pages: 912},
+			{Title: "Pani Jeziora", Author: "Andrzej Sapkowski", Genre: "Fantasy", Pages: 520},
+			{Title: "Hobbit", Author: "J. R. R. Tolkien", Genre: "Fantasy", Pages: 348},
+			{Title: "Bezprawie", Author: "Remigiusz Mróz", Genre: "Kryminał", Pages: 493},
+		} {
+			d.ID, d.Added = fmt.Sprintf("k%d", 2000+i), int64(i)
+			if have, _ := filepath.Glob(filepath.Join(dir, "okladki", d.ID+"-*")); len(have) > 0 {
+				d.Cover = filepath.Base(have[0])
+			}
+			l.Want = append(l.Want, d)
+		}
 		return nil
 	})
 }

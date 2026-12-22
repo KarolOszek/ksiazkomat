@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ type ReadBook struct {
 
 type Library struct {
 	Books    []ReadBook     `json:"books"`
+	Want     []ReadBook     `json:"want"` // do przeczytania, bez daty
 	Goals    map[string]int `json:"goals"`
 	TextSize int            `json:"textSize"`
 }
@@ -41,11 +43,16 @@ type Store struct {
 }
 
 func validBook(b *ReadBook) error {
-	if b.Title == "" {
-		return errors.New("Wpisz tytuł książki.")
-	}
 	if _, err := time.Parse("2006-01-02", b.Date); err != nil {
 		return errors.New("Podaj poprawną datę.")
+	}
+	return validWant(b)
+}
+
+// validWant sprawdza książkę bez daty przeczytania.
+func validWant(b *ReadBook) error {
+	if b.Title == "" {
+		return errors.New("Wpisz tytuł książki.")
 	}
 	if b.Pages < 0 || b.Pages > 20000 {
 		return errors.New("Liczba stron musi być od 0 do 20000.")
@@ -161,6 +168,9 @@ func (s *Store) JSON() []byte {
 	if l.Books == nil {
 		l.Books = []ReadBook{}
 	}
+	if l.Want == nil {
+		l.Want = []ReadBook{}
+	}
 	raw, _ := json.Marshal(l)
 	return raw
 }
@@ -171,5 +181,25 @@ func (l *Library) find(id string) *ReadBook {
 			return &l.Books[i]
 		}
 	}
+	return l.findWant(id)
+}
+
+func (l *Library) findWant(id string) *ReadBook {
+	for i := range l.Want {
+		if l.Want[i].ID == id {
+			return &l.Want[i]
+		}
+	}
 	return nil
+}
+
+// take wyjmuje książkę z podanej listy.
+func take(list *[]ReadBook, id string) (ReadBook, bool) {
+	for i, b := range *list {
+		if b.ID == id {
+			*list = slices.Delete(*list, i, i+1)
+			return b, true
+		}
+	}
+	return ReadBook{}, false
 }

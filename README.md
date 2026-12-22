@@ -8,6 +8,7 @@
 
 - Podpowiada książki po kilku literach tytułu albo nazwiska autora i sam uzupełnia gatunek, liczbę stron i okładkę.
 - Pokazuje podsumowanie ogólne, roczne i miesięczne.
+- Trzyma listę książek do przeczytania i potrafi wylosować następną.
 - Zapisuje listę do Excela i robi kopie zapasowe.
 - Sam sprawdza, czy jest nowa wersja, i instaluje ją po kliknięciu.
 
