@@ -32,6 +32,8 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const today = () => iso(new Date());
 const dateWords = s => { const [y, m, d] = s.split('-').map(Number); return `${d} ${MONG[m - 1]} ${y}`; };
 const fold = s => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const when = b => b.noDay ? `${MON[+b.date.slice(5, 7) - 1]} ${b.date.slice(0, 4)}` : dateWords(b.date);
+const seriesOf = b => [b.series, b.volume && 'tom ' + b.volume].filter(Boolean).join(', ');
 const keyOf = b => fold(b.title) + '|' + fold(b.author.split(',')[0]).split(' ').pop();
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 
@@ -49,7 +51,7 @@ async function api(method, path, body, raw) {
 let lib = { books: [], want: [], goals: {}, textSize: 0 };
 let genres = [], status = { ready: false };
 const now = new Date();
-const st = { tab: 'all', period: 'all', year: now.getFullYear(), y: now.getFullYear(), m: now.getMonth(), date: today(), measure: 'n', filter: '', sort: 'new', fresh: null };
+const st = { tab: 'all', period: 'all', year: now.getFullYear(), y: now.getFullYear(), m: now.getMonth(), date: today(), noDay: false, measure: 'n', filter: '', sort: 'new', fresh: null };
 
 // Kolor należy do gatunku, nie do miejsca w rankingu: ten sam w każdym widoku.
 const SLOT = [['--s1', '#fff'], ['--s2', '#14302b'], ['--s3', '#14302b'], ['--s4', '#14302b'], ['--s5', '#14302b'], ['--s6', '#fff'], ['--s7', '#fff']];
@@ -118,7 +120,7 @@ function shelf(list) {
     left -= w + 2;
     const hgt = 138 + (fold(b.title).split('').reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 997, 7) % 48);
     row.append(h('button', { class: 'spine', style: { ...colorOf(b.genre), width: w + 'px', height: hgt + 'px', '--i': i % 60 }, 'aria-label': `${b.title}, ${b.author}`, onclick: () => edit(b),
-      ...tip(b.title, `${b.author}\n${b.genre}${b.pages ? ', ' + pages(b.pages) : ''}\n${dateWords(b.date)}`) }, h('span', {}, b.title)));
+      ...tip(b.title, `${b.author}\n${b.genre}${b.pages ? ', ' + pages(b.pages) : ''}\n${when(b)}`) }, h('span', {}, b.title)));
   });
   return card;
 }
@@ -174,8 +176,9 @@ function grid(list) {
 function bookCard(b) {
   return h('button', { class: 'book' + (st.fresh === b.id ? ' new' : ''), onclick: () => edit(b), title: 'Kliknij, żeby zobaczyć lub poprawić' },
     bookCover(b), h('span', { class: 't' }, b.title), h('span', {}, b.author || 'Autor nieznany'),
+    seriesOf(b) && h('span', { class: 'm' }, seriesOf(b)),
     h('span', { class: 'm g' }, h('i', { style: { background: colorOf(b.genre)['--c'] } }), b.genre),
-    h('span', { class: 'm' }, b.pages ? pages(b.pages) : 'Brak liczby stron'),
+    h('span', { class: 'm' }, [b.pages ? pages(b.pages) : 'Brak liczby stron', b.year > 0 && 'wyd. ' + b.year].filter(Boolean).join(', ')),
     b.rating > 0 && h('span', { class: 'stars', 'aria-label': `Ocena ${b.rating} na 5` }, '★'.repeat(b.rating)));
 }
 
@@ -220,7 +223,7 @@ function viewAll() {
   const holder = h('div');
   const fill = () => {
     const toks = fold(st.filter).split(' ').filter(Boolean);
-    const l = list.filter(b => { const s = fold(`${b.title} ${b.author} ${b.genre}`); return toks.every(t => s.includes(t)); });
+    const l = list.filter(b => { const s = fold(`${b.title} ${b.author} ${b.genre} ${b.series || ''}`); return toks.every(t => s.includes(t)); });
     const by = { new: (a, b) => b.date.localeCompare(a.date) || b.added - a.added, title: (a, b) => a.title.localeCompare(b.title, 'pl'), author: (a, b) => a.author.split(' ').pop().localeCompare(b.author.split(' ').pop(), 'pl'), pages: (a, b) => b.pages - a.pages, rating: (a, b) => (b.rating || 0) - (a.rating || 0) };
     holder.replaceChildren(l.length ? grid(l.sort(by[st.sort])) : h('p', { class: 'sub' }, 'Na Twojej liście nie ma takiej książki.'));
   };
@@ -283,13 +286,14 @@ function calendar(list) {
   const cells = ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'].map(d => h('div', { class: 'dn' }, d));
   for (let i = 0; i < lead; i++) cells.push(h('div'));
   for (let d = 1; d <= days; d++) {
-    const s = iso(new Date(y, m, d)), l = list.filter(b => b.date === s);
+    const s = iso(new Date(y, m, d)), l = list.filter(b => !b.noDay && b.date === s);
     const cls = 'd' + (l.length ? ' has' : '') + (s === T ? ' today' : '') + (s === st.date && s !== T ? ' pick' : '');
     if (s > T) { cells.push(h('div', { class: cls, style: { opacity: .5 } }, d)); continue; }
     cells.push(h('button', { class: cls, 'aria-label': `${d} ${MONG[m]}, ${books(l.length)}. Wybierz ten dzień`, onclick: () => { st.date = s; render(); $('#q').focus(); scrollTo({ top: 0, behavior: 'smooth' }); },
       ...tip(`${d} ${MONG[m]}`, l.length ? l.map(b => b.title).join('\n') : 'Kliknij, żeby dodać książkę z tego dnia') }, d, l.length > 0 && h('em', {}, l.length)));
   }
-  return h('section', { class: 'card' }, h('header', {}, h('h2', {}, 'Kalendarz'), h('p', { class: 'sub' }, 'Liczba oznacza książki skończone tego dnia.')), h('div', { class: 'cal' }, cells));
+  return h('section', { class: 'card' }, h('header', {}, h('h2', {}, 'Kalendarz'), h('p', { class: 'sub' }, 'Liczba oznacza książki skończone tego dnia.')), h('div', { class: 'cal' }, cells),
+    list.some(b => b.noDay) && h('p', { class: 'sub' }, `Bez zapisanego dnia: ${books(list.filter(b => b.noDay).length)}.`));
 }
 
 // ---- wyszukiwarka ----
@@ -318,11 +322,11 @@ function draw() {
   openDialog(h('div', { class: 'dl drawn' }, h('p', { class: 'sub' }, 'Teraz czas na'), bookCover(b), h('h2', {}, b.title), h('p', {}, [b.author, b.pages && pages(b.pages)].filter(Boolean).join(', ')),
     h('div', { class: 'act' }, lib.want.length > 1 && h('button', { class: 'btn lite', onclick: draw }, 'Losuj jeszcze raz'), h('button', { class: 'btn', onclick: () => $('#dlg').close() }, 'Dobrze'))));
 }
-async function markRead(b, date) {
+async function markRead(b, date, noDay) {
   try {
-    lib = await api('POST', `api/want/${b.id}/read?date=${date}`);
+    lib = await api('POST', `api/want/${b.id}/read?date=${date}${noDay ? '&noDay=1' : ''}`);
     render();
-    toast(`„${b.title}” jest już w przeczytanych, ${dateWords(date)}.`, { acts: [['Zmień datę lub oceń', () => edit(lib.books.find(x => x.id === b.id) || b)], ['Cofnij', async () => { try { lib = await api('POST', `api/books/${b.id}/unread`); render(); toast('Książka wróciła na listę do przeczytania.'); } catch (x) { toast(x.message, { bad: 1 }); } }]] });
+    toast(`„${b.title}” jest już w przeczytanych, ${when({ date, noDay })}.`, { acts: [['Zmień datę lub oceń', () => edit(lib.books.find(x => x.id === b.id) || b)], ['Cofnij', async () => { try { lib = await api('POST', `api/books/${b.id}/unread`); render(); toast('Książka wróciła na listę do przeczytania.'); } catch (x) { toast(x.message, { bad: 1 }); } }]] });
     if (!b.pages) edit(lib.books.find(x => x.id === b.id), 'Nie znamy liczby stron. Zajrzyj na ostatnią stronę książki i wpisz ją tutaj.');
   } catch (x) { toast(x.message, { bad: 1 }); }
 }
@@ -334,7 +338,7 @@ async function addWant(b) {
     lib.want.push(nb);
     clearSearch(); st.fresh = nb.id; render(true); st.fresh = null;
     const read = lib.books.filter(x => keyOf(x) === keyOf(b)).pop();
-    toast(`Zapisano „${nb.title}” na później.${read ? ` Tę książkę masz już przeczytaną, ${dateWords(read.date)}.` : ''}`, { acts: [['Cofnij', () => remove(nb, true)]] });
+    toast(`Zapisano „${nb.title}” na później.${read ? ` Tę książkę masz już przeczytaną, ${when(read)}.` : ''}`, { acts: [['Cofnij', () => remove(nb, true)]] });
   } catch (x) { toast(x.message, { bad: 1 }); }
   S.adding = false;
 }
@@ -346,7 +350,8 @@ function finder(want) {
     oninput: e => type(e.target.value), onfocus: () => { if (S.q.trim().length > 1) { S.open = true; drawDrop(); } }, onkeydown: keys });
   return h('section', { class: 'find noprint', 'aria-label': 'Dodawanie książki' }, h('div', { class: 'find-row' + (want ? ' one' : '') },
     h('div', { class: 'box' }, h('label', { for: 'q' }, want ? 'Co chcesz przeczytać? Wpisz tytuł lub autora' : 'Jaką książkę dodać? Wpisz tytuł lub autora'), inp, h('div', { id: 'drop', class: 'drop', hidden: true })),
-    !want && h('div', {}, h('label', { for: 'when' }, 'Kiedy skończona?'), h('input', { id: 'when', type: 'date', max: today(), min: '1900-01-01', value: st.date, onchange: e => { if (e.target.value) st.date = e.target.value; } }))));
+    !want && h('div', {}, h('label', { for: 'when' }, 'Kiedy skończona?'), h('input', { id: 'when', type: 'date', max: today(), min: '1900-01-01', value: st.date, onchange: e => { if (e.target.value) st.date = e.target.value; } }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.noDay, onchange: e => { st.noDay = e.target.checked; } }), ' Bez dnia, tylko miesiąc'))));
 }
 function closeDrop() { S.open = false; const d = $('#drop'); if (d) { d.hidden = true; $('#q').setAttribute('aria-expanded', 'false'); } }
 
@@ -411,21 +416,21 @@ document.addEventListener('mousedown', e => { if (!e.target.closest('.box')) clo
 async function add(b) {
   if (S.adding) return;
   if (st.tab === 'want') return addWant(b);
-  const date = st.date;
+  const noDay = st.noDay, date = noDay ? st.date.slice(0, 8) + '01' : st.date;
   if (date > today()) return toast('Data nie może być z przyszłości.', { bad: 1 });
   const same = lib.books.filter(x => keyOf(x) === keyOf(b));
-  if (same.some(x => x.date === date)) { closeDrop(); return toast(`„${b.title}” jest już zapisana pod datą ${dateWords(date)}.`); }
+  if (same.some(x => noDay || x.noDay ? x.date.slice(0, 7) === date.slice(0, 7) : x.date === date)) { closeDrop(); return toast(`„${b.title}” jest już zapisana: ${when({ date, noDay })}.`); }
   const waiting = lib.want.find(x => keyOf(x) === keyOf(b));
-  if (waiting) { clearSearch(); st.y = +date.slice(0, 4); st.m = +date.slice(5, 7) - 1; return markRead(waiting, date); }
+  if (waiting) { clearSearch(); st.y = +date.slice(0, 4); st.m = +date.slice(5, 7) - 1; return markRead(waiting, date, noDay); }
   S.adding = true;
   try {
-    const nb = await api('POST', 'api/books', { title: b.title, author: b.author, genre: b.genre || 'Inne', pages: b.pages || 0, year: b.year || 0, isbn: b.isbn || '', date, coverUrl: b.cover || '' });
+    const nb = await api('POST', 'api/books', { title: b.title, author: b.author, genre: b.genre || 'Inne', pages: b.pages || 0, year: b.year || 0, isbn: b.isbn || '', date, noDay, coverUrl: b.cover || '' });
     lib.books.push(nb);
     clearSearch();
     st.fresh = nb.id; st.y = +date.slice(0, 4); st.m = +date.slice(5, 7) - 1;
     render(true); st.fresh = null;
-    const again = same.length ? ` Masz ją też pod datą ${dateWords(same[same.length - 1].date)}.` : '';
-    toast(`Dodano „${nb.title}”, ${dateWords(date)}.${again}`, { acts: [['Popraw dane', () => edit(lib.books.find(x => x.id === nb.id) || nb)], ['Cofnij', () => remove(nb, true)]] });
+    const again = same.length ? ` Masz ją też zapisaną: ${when(same[same.length - 1])}.` : '';
+    toast(`Dodano „${nb.title}”, ${when(nb)}.${again}`, { acts: [['Popraw dane', () => edit(lib.books.find(x => x.id === nb.id) || nb)], ['Cofnij', () => remove(nb, true)]] });
     if (!nb.pages) edit(nb, 'Nie udało się ustalić liczby stron. Zajrzyj na ostatnią stronę książki i wpisz ją tutaj.');
   } catch (x) { toast(x.message, { bad: 1 }); }
   S.adding = false;
@@ -459,9 +464,33 @@ function missingCovers() {
 }
 $('#dlg').addEventListener('mousedown', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
+// ---- wczytywanie z Excela ----
+async function importExcel(file, year) {
+  const post = dry => api('POST', `api/import?year=${year}${dry ? '&dry=1' : ''}`, file, true);
+  const close = () => $('#dlg').close();
+  try {
+    const r = await post(true), thisYear = new Date().getFullYear();
+    const ys = h('select', { class: 'sel', id: 'imp-year', onchange: e => importExcel(file, +e.target.value) }, Array.from({ length: 16 }, (_, i) => thisYear - i).map(y => h('option', { value: y, selected: y === year }, y)));
+    const go = h('button', { class: 'btn', onclick: async () => {
+      go.disabled = true; go.textContent = 'Wczytuję…';
+      try {
+        const done = await post(false);
+        lib = await api('GET', 'api/library'); close(); st.tab = 'all'; render(true); scrollTo(0, 0);
+        toast(`Wczytano ${books(done.ids.length)}. Okładki będą się teraz pojawiać po kolei.`, { acts: [['Cofnij wczytanie', async () => { try { lib = await api('POST', 'api/import/undo', done.ids); render(); toast('Cofnięto wczytanie z Excela.'); } catch (x) { toast(x.message, { bad: 1 }); } }]] });
+      } catch (x) { close(); toast(x.message, { bad: 1 }); }
+    } }, `Dodaj ${books(r.new)}`);
+    openDialog(h('div', { class: 'dl', id: 'imp' }, h('h2', {}, 'Wczytywanie listy z Excela'),
+      h('p', {}, h('b', {}, `W pliku: ${books(r.found)}.`), r.found > r.new ? ` Już na liście: ${books(r.found - r.new)}.` : '', r.new ? ` Do dodania: ${books(r.new)}, ${pages(r.pages)}.` : ' Nie ma nic nowego do dodania.'),
+      h('div', {}, h('label', { class: 'fl', for: 'imp-year' }, 'Z którego roku są te książki?'), ys),
+      r.new > 0 && h('ul', { class: 'implist' }, r.months.map((n, i) => n > 0 && h('li', {}, h('span', {}, cap(MON[i])), h('b', {}, books(n))))),
+      r.skipped.length > 0 && h('div', { class: 'note' }, h('b', {}, `Te wiersze pominę (${r.skipped.length}):`), r.skipped.slice(0, 20).map(s => h('div', {}, `wiersz ${s.row}, ${s.why}`))),
+      h('div', { class: 'act' }, h('button', { class: 'btn lite', onclick: close }, 'Anuluj'), r.new > 0 && go)));
+  } catch (x) { close(); toast(x.message, { bad: 1 }); }
+}
+
 function manual() {
   closeDrop();
-  edit({ title: cap(S.q.trim() || ' ').trim(), author: '', genre: 'Powieść', pages: 0, date: st.date });
+  edit({ title: cap(S.q.trim() || ' ').trim(), author: '', genre: 'Powieść', pages: 0, date: st.date, noDay: st.noDay });
 }
 
 function edit(b, note) {
@@ -481,10 +510,19 @@ function edit(b, note) {
     try { lib = await api('POST', `api/books/${b.id}/cover`, f, true); b = [...lib.books, ...lib.want].find(x => x.id === b.id) || b; cov.replaceChildren(bookCover(b)); err.textContent = ''; render(); toast('Okładka zapisana.'); } catch (x) { err.textContent = x.message; }
   };
   const err = h('p', { class: 'err', role: 'alert' });
+  let noDay = !!b.noDay;
+  const dateInput = h('input', { required: true }), dateMode = () => {
+    const v = dateInput.value || b.date || '';
+    dateInput.type = noDay ? 'month' : 'date';
+    dateInput.max = noDay ? today().slice(0, 7) : today();
+    dateInput.min = noDay ? '1900-01' : '1900-01-01';
+    dateInput.value = noDay ? v.slice(0, 7) : v.length === 7 ? v + '-01' : v;
+  };
+  dateMode();
   const gs = genres.includes(b.genre) ? genres : [b.genre, ...genres];
   const save = async e => {
     e.preventDefault();
-    const nb = { ...b, title: F.title.value.trim(), author: F.author.value.trim(), genre: F.genre.value, pages: Math.round(+F.pages.value) || 0, date: want ? '' : F.date.value, rating, note: F.note.value.trim() };
+    const nb = { ...b, title: F.title.value.trim(), author: F.author.value.trim(), genre: F.genre.value, pages: Math.round(+F.pages.value) || 0, year: Math.round(+F.year.value) || 0, series: F.series.value.trim(), volume: F.volume.value.trim(), date: want ? '' : noDay ? F.date.value + '-01' : F.date.value, noDay: !want && noDay, rating, note: F.note.value.trim() };
     if (nb.date > today()) { err.textContent = 'Data nie może być z przyszłości.'; return; }
     try {
       if (isNew && want) { lib.want.push(await api('POST', 'api/want', nb)); clearSearch(); }
@@ -509,7 +547,11 @@ function edit(b, note) {
         field('author', 'Autor', h('input', { value: b.author, maxlength: 200 }), 1),
         field('genre', 'Gatunek', h('select', {}, [...gs].sort((x, y) => x === 'Inne' ? 1 : y === 'Inne' ? -1 : x.localeCompare(y, 'pl')).map(g => h('option', { value: g, selected: g === b.genre }, g)))),
         field('pages', 'Liczba stron', h('input', { type: 'number', min: 0, max: 20000, value: b.pages || '' })),
-        !want && field('date', 'Data przeczytania', h('input', { type: 'date', required: true, max: today(), min: '1900-01-01', value: b.date })),
+        field('year', 'Rok wydania', h('input', { type: 'number', min: 0, max: 2100, value: b.year || '' })),
+        field('series', 'Seria (jeśli jest)', h('input', { value: b.series || '', maxlength: 200 })),
+        field('volume', 'Tom', h('input', { value: b.volume || '', maxlength: 20 })),
+        !want && field('date', 'Data przeczytania', dateInput),
+        !want && h('label', { class: 'check w' }, h('input', { type: 'checkbox', checked: noDay, onchange: e => { noDay = e.target.checked; dateMode(); } }), ' Nie pamiętam dnia, tylko miesiąc'),
         !want && h('div', {}, h('span', { class: 'fl' }, 'Twoja ocena'), stars),
         field('note', 'Notatka (jeśli chcesz)', h('textarea', { rows: 2, maxlength: 5000, value: b.note || '' }), 1))), err,
     h('div', { class: 'act' }, !isNew && h('button', { type: 'button', class: 'btn red', onclick: () => { $('#dlg').close(); remove(b); } }, 'Usuń z listy'), h('button', { type: 'button', class: 'btn lite', onclick: () => $('#dlg').close() }, 'Zamknij'), h('button', { class: 'btn' }, isNew ? 'Dodaj książkę' : 'Zapisz'))));
@@ -522,15 +564,20 @@ $('#more').onclick = () => {
     const f = file.files[0]; if (!f) return;
     try { const r = await api('POST', 'api/restore', f, true); lib = await api('GET', 'api/library'); $('#dlg').close(); render(true); toast(r.added ? `Wczytano kopię. Dodano ${books(r.added)}.` : 'Wszystkie książki z tej kopii są już na liście.'); } catch (x) { $('#dlg').close(); toast(x.message, { bad: 1 }); }
   } });
+  const excel = h('input', { type: 'file', accept: '.xlsx', hidden: true, onchange: () => {
+    const f = excel.files[0]; if (!f) return;
+    importExcel(f, +(f.name.match(/20\d\d/) || [new Date().getFullYear()])[0]);
+  } });
   const opt = (t, s, on, href) => h(href ? 'a' : 'button', { class: 'btn lite', onclick: on, href, download: href ? '' : null }, t, h('small', {}, s));
   openDialog(h('div', { class: 'dl' }, h('h2', {}, 'Więcej'), h('div', { class: 'opts' },
     [...lib.books, ...lib.want].some(b => !b.cover) && opt('Uzupełnij brakujące okładki', `Bez okładki: ${books([...lib.books, ...lib.want].filter(b => !b.cover).length)}`, missingCovers),
+    opt('Wczytaj listę z Excela', 'Twój arkusz z kolumnami autor, tytuł, miesiąc i innymi', () => excel.click()),
     opt('Zapisz listę do Excela', 'Gotowa tabela, otwiera się też w LibreOffice i Arkuszach Google', () => $('#dlg').close(), 'api/export.xlsx'),
     opt('Wydrukuj podsumowanie', 'Drukuje to, co widać na ekranie', () => { $('#dlg').close(); setTimeout(() => print(), 100); }),
     opt('Zrób kopię zapasową', 'Jeden plik z całą listą i okładkami, na przykład na pendrive', () => $('#dlg').close(), 'api/backup.json'),
     opt('Wczytaj kopię zapasową', 'Na nowym komputerze albo gdy coś zginęło', () => file.click()),
     !status.demo && opt('Pokaz na testowych książkach', 'Otwiera drugie okno z przykładową listą do wypróbowania', demo),
-    !status.demo && opt('Sprawdź aktualizacje', `Masz wersję ${status.version}`, async () => { $('#dlg').close(); try { await api('POST', 'api/update/check'); await getStatus(); if (status.update) { updHidden = ''; drawUpdate(); scrollTo(0, 0); } else toast('Masz najnowszą wersję.'); } catch (x) { toast(x.message, { bad: 1 }); } }), file),
+    !status.demo && opt('Sprawdź aktualizacje', `Masz wersję ${status.version}`, async () => { $('#dlg').close(); try { await api('POST', 'api/update/check'); await getStatus(); if (status.update) { updHidden = ''; drawUpdate(); scrollTo(0, 0); } else toast('Masz najnowszą wersję.'); } catch (x) { toast(x.message, { bad: 1 }); } }), file, excel),
     h('p', { class: 'sub' }, status.ready ? `W podpowiedziach: ${num(status.titles)} tytułów z katalogu Biblioteki Narodowej, stan na ${dateWords(status.synced)}. Do tego wyszukiwanie na żywo w Open Library i Apple Books.` : 'Wczytuję bazę tytułów…'),
     h('div', { class: 'act' }, h('button', { class: 'btn', onclick: () => $('#dlg').close() }, 'Zamknij'))));
 };

@@ -129,7 +129,7 @@ main>.wrap{display:grid;gap:26px}
 
 .months{display:grid;grid-template-columns:repeat(12,1fr);gap:6px}
 .months button{border:0;border-radius:12px;background:#d7e4df;min-height:62px;padding:6px 2px;font-weight:650;line-height:1.25}
-.months button:hover:not(:disabled){background:#c6d8d2}
+.months button:hover:not(:disabled):not([aria-pressed=true]){background:#c6d8d2}
 .months button small{display:block;font-weight:500;color:var(--muted);font-size:.85rem}
 .months button[aria-pressed=true]{background:var(--deep);color:#fff}
 .months button[aria-pressed=true] small{color:var(--on-deep2)}
@@ -229,3 +229,7 @@ dialog::backdrop{background:#0b2a24b3}
   body{background:#fff}main{padding:0}.hero,.spine,.col i,.cal .d,.fake,.leg i,.top3 .r{print-color-adjust:exact}
   .card,.book{break-inside:avoid}
 }
+.check{display:flex;gap:8px;align-items:center;font-weight:400;cursor:pointer;margin-top:8px}
+.form .check{display:flex;font-weight:400;margin:0}.check input,.form .check input{width:22px;height:22px;min-height:0;flex:none}
+.implist{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 24px}
+.implist li{display:flex;justify-content:space-between}

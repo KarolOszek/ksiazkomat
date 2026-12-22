@@ -21,7 +21,10 @@ type ReadBook struct {
 	Pages  int    `json:"pages"`
 	Year   int    `json:"year,omitempty"`
 	ISBN   string `json:"isbn,omitempty"`
-	Date   string `json:"date"` // RRRR-MM-DD
+	Series string `json:"series,omitempty"`
+	Volume string `json:"volume,omitempty"` // tom w serii
+	Date   string `json:"date"`             // RRRR-MM-DD
+	NoDay  bool   `json:"noDay,omitempty"`  // znany tylko miesiąc; Date ma wtedy dzień 01
 	Rating int    `json:"rating,omitempty"`
 	Note   string `json:"note,omitempty"`
 	Cover  string `json:"cover,omitempty"` // nazwa pliku w folderze okładek
@@ -45,6 +48,9 @@ type Store struct {
 func validBook(b *ReadBook) error {
 	if _, err := time.Parse("2006-01-02", b.Date); err != nil {
 		return errors.New("Podaj poprawną datę.")
+	}
+	if b.NoDay {
+		b.Date = b.Date[:8] + "01"
 	}
 	return validWant(b)
 }

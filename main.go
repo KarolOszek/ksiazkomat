@@ -53,7 +53,8 @@ type App struct {
 	updating bool
 	quit     chan struct{}
 	demo     bool
-	filling  atomic.Bool  // trwa uzupełnianie okładek
+	filling  atomic.Bool // trwa uzupełnianie okładek
+	again    atomic.Bool
 	left     atomic.Int32 // ile książek zostało do sprawdzenia
 	syncedAt time.Time
 
@@ -213,6 +214,7 @@ func (a *App) background() {
 // retryCovers dociąga okładki książek dodanych bez internetu.
 func (a *App) retryCovers() {
 	if !a.filling.CompareAndSwap(false, true) {
+		a.again.Store(true) // książki dodane w trakcie szukania sprawdzimy w następnej turze
 		return
 	}
 	a.store.mu.Lock()
@@ -225,6 +227,12 @@ func (a *App) retryCovers() {
 	a.store.mu.Unlock()
 	go func() {
 		for i := len(todo) - 1; i >= 0; i-- { // od ostatnio dodanych
+			a.store.mu.Lock()
+			gone := a.store.lib.find(todo[i].ID) == nil
+			a.store.mu.Unlock()
+			if gone { // np. po cofnięciu wczytania z Excela
+				continue
+			}
 			a.left.Store(int32(i + 1))
 			a.send("covers")
 			a.attachCover(todo[i], "")
@@ -235,6 +243,9 @@ func (a *App) retryCovers() {
 		a.left.Store(0)
 		a.filling.Store(false)
 		a.send("covers")
+		if a.again.Swap(false) {
+			a.retryCovers()
+		}
 	}()
 }
 
@@ -396,6 +407,8 @@ func (a *App) routes() http.Handler {
 	})
 	m.HandleFunc("GET /api/events", a.events)
 	m.HandleFunc("GET /api/export.xlsx", a.exportXLSX)
+	m.HandleFunc("POST /api/import", a.importList)
+	m.HandleFunc("POST /api/import/undo", a.undoImport)
 	m.HandleFunc("GET /api/backup.json", a.backup)
 
 	add := func(w http.ResponseWriter, r *http.Request, want bool) {
@@ -414,7 +427,7 @@ func (a *App) routes() http.Handler {
 		}
 		check := validBook
 		if want {
-			check, b.Date = validWant, ""
+			check, b.Date, b.NoDay = validWant, "", false
 		}
 		if err := check(&b); err != nil {
 			fail(w, err)
@@ -455,6 +468,7 @@ func (a *App) routes() http.Handler {
 				return errors.New("Tej książki nie ma już na liście.")
 			}
 			b.Date, b.Added = r.URL.Query().Get("date"), time.Now().UnixMilli()
+			b.NoDay = r.URL.Query().Get("noDay") != ""
 			if err := validBook(&b); err != nil {
 				return err
 			}
@@ -473,7 +487,7 @@ func (a *App) routes() http.Handler {
 			if !ok {
 				return errors.New("Tej książki nie ma już na liście.")
 			}
-			b.Date = ""
+			b.Date, b.NoDay = "", false
 			l.Want = append(l.Want, b)
 			return nil
 		})
@@ -496,7 +510,7 @@ func (a *App) routes() http.Handler {
 			}
 			check := validBook
 			if l.findWant(b.ID) != nil {
-				check, in.Date = validWant, ""
+				check, in.Date, in.NoDay = validWant, "", false
 			}
 			if err := check(&in); err != nil {
 				return err

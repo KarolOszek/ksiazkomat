@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,11 +27,24 @@ var (
 	colNote   = column{"Notatka", 40, func(b ReadBook) any { return b.Note }}
 	colISBN   = column{"ISBN", 18, func(b ReadBook) any { return b.ISBN }}
 	colRating = column{"Ocena", 10, func(b ReadBook) any { return b.Rating }}
-	colDate   = column{"Data przeczytania", 21, func(b ReadBook) any {
+	colSeries = column{"Seria", 26, func(b ReadBook) any { return b.Series }}
+	colVolume = column{"Tom", 8, func(b ReadBook) any {
+		if n := cellInt(b.Volume); strconv.Itoa(n) == b.Volume {
+			return n
+		}
+		return b.Volume
+	}}
+	colYear = column{"Rok wydania", 15, func(b ReadBook) any { return b.Year }}
+	colDate = column{"Data przeczytania", 21, func(b ReadBook) any {
 		t, _ := time.Parse("2006-01-02", b.Date)
+		if b.NoDay {
+			return fmt.Sprintf("%s %d", monthNames[t.Month()-1], t.Year())
+		}
 		return t
 	}}
 )
+
+var monthNames = []string{"styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"}
 
 const xmlHead = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
 
@@ -105,8 +119,8 @@ func writeXLSX(w io.Writer, l Library) error {
 		{"xl/workbook.xml", xmlHead + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="` + doc + `"><sheets><sheet name="Przeczytane" sheetId="1" r:id="rId1"/><sheet name="Do przeczytania" sheetId="2" r:id="rId2"/></sheets></workbook>`},
 		{"xl/_rels/workbook.xml.rels", xmlHead + `<Relationships xmlns="` + pkg + `relationships"><Relationship Id="rId1" Type="` + doc + `/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="` + doc + `/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="` + doc + `/styles" Target="styles.xml"/></Relationships>`},
 		{"xl/styles.xml", xlsxStyles},
-		{"xl/worksheets/sheet1.xml", sheetXML([]column{colDate, colTitle, colAuthor, colGenre, colPages, colRating, colNote, colISBN}, read)},
-		{"xl/worksheets/sheet2.xml", sheetXML([]column{colTitle, colAuthor, colGenre, colPages, colNote, colISBN}, want)},
+		{"xl/worksheets/sheet1.xml", sheetXML([]column{colDate, colTitle, colAuthor, colSeries, colVolume, colGenre, colPages, colYear, colRating, colNote, colISBN}, read)},
+		{"xl/worksheets/sheet2.xml", sheetXML([]column{colTitle, colAuthor, colSeries, colVolume, colGenre, colPages, colYear, colNote, colISBN}, want)},
 	} {
 		p, err := z.Create(f[0])
 		if err != nil {
