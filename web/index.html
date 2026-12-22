@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Książkomat</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <div class="logo"><img src="ikona.svg" alt="" width="44" height="44"><span>Książkomat</span></div>
+    <nav class="tabs" role="tablist" aria-label="Główne zakładki">
+      <button role="tab" id="tab-all" aria-controls="view">Wszystkie książki</button>
+      <button role="tab" id="tab-month" aria-controls="view">Miesiąc i dodawanie</button>
+    </nav>
+    <div class="tools">
+      <button id="text-size" class="ghost" aria-label="Zmień wielkość liter"><span class="aa">A<b>A</b></span> Litery</button>
+      <button id="more" class="ghost">Więcej</button>
+    </div>
+  </div>
+</header>
+<div id="upd" class="wrap" hidden></div>
+<main id="view" role="tabpanel" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="dlg"></dialog>
+<div id="gone" hidden><div><h2>Program został zamknięty</h2><p>Zamknij to okno i uruchom Książkomat jeszcze raz. Twoja lista jest zapisana.</p></div></div>
+<script src="app.js"></script>
+</body>
+</html>
