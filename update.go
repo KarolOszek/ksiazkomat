@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -84,16 +85,24 @@ func checkUpdate(ctx context.Context) (*release, error) {
 }
 
 func (a *App) watchUpdates() {
-	if exe, err := os.Executable(); err == nil {
-		// Poprzednia wersja może jeszcze przez chwilę się zamykać.
-		for range 10 {
-			if err := os.Remove(exe + ".stary"); err == nil || errors.Is(err, os.ErrNotExist) {
-				break
+	exe, _ := os.Executable()
+	clean := func() (left int) {
+		old, _ := filepath.Glob(exe + ".stary*")
+		for _, f := range old {
+			if os.Remove(f) != nil {
+				left++ // poprzednia wersja albo okno pokazu jeszcze działa
 			}
-			time.Sleep(time.Second)
 		}
+		return left
+	}
+	for range 10 {
+		if clean() == 0 {
+			break
+		}
+		time.Sleep(time.Second)
 	}
 	for {
+		clean()
 		wait := 6 * time.Hour
 		if a.findUpdate(context.Background()) != nil {
 			wait = 10 * time.Minute
@@ -174,19 +183,19 @@ func (a *App) install(ctx context.Context) error {
 		os.Remove(exe + ".nowy")
 		return errors.New("Pobrany plik był niepełny, więc nic nie zmieniłem. Spróbuj ponownie.")
 	}
-	os.Remove(exe + ".stary")
-	if err := os.Rename(exe, exe+".stary"); err != nil {
+	old := fmt.Sprintf("%s.stary%d", exe, time.Now().Unix())
+	if err := os.Rename(exe, old); err != nil {
 		return err
 	}
 	if err := os.Rename(exe+".nowy", exe); err != nil {
-		os.Rename(exe+".stary", exe)
+		os.Rename(old, exe)
 		return err
 	}
 	_, port, _ := strings.Cut(a.addr, ":")
 	c := exec.Command(exe, "-dane", a.dir, "-port", port, "-po-aktualizacji")
 	if err := c.Start(); err != nil {
 		os.Rename(exe, exe+".nowy")
-		os.Rename(exe+".stary", exe)
+		os.Rename(old, exe)
 		os.Remove(exe + ".nowy")
 		return errors.New("Nowa wersja się nie uruchomiła, zostaje poprzednia.")
 	}

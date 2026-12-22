@@ -24,11 +24,13 @@ $pa = Until { Get-Content "$d/pokaz/okno.txt" }
 Check 'pokaz otwarty osobno' (Until { (Invoke-RestMethod "http://$pa/api/library").books.Count -gt 25 })
 Start-Sleep 25; Shot '2-pokaz'
 Check 'prawdziwa lista bez zmian' ((Invoke-RestMethod "$u/api/library").books.Count -eq 1)
+Get-CimInstance Win32_Process -Filter "name='msedge.exe'" | Where-Object CommandLine -like '*pokaz*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Check 'pokaz kończy pracę po zamknięciu okna' (Until { @(Get-Process Ksiazkomat).Count -eq 1 } 30)
 Check 'widzi aktualizację' (Until { Invoke-RestMethod "$u/api/update/check" -Method Post -Headers $h | Out-Null; (Invoke-RestMethod "$u/api/status").update.version -eq '1.1.0' })
 Invoke-RestMethod "$u/api/update" -Method Post -Headers $h | Out-Null
 Check 'zaktualizował się sam' (Until { (Invoke-RestMethod "$u/api/status").version -eq '1.1.0' })
 Check 'lista przetrwała aktualizację' ((Invoke-RestMethod "$u/api/library").books.Count -eq 1)
-Check 'stary plik posprzątany' (Until { -not (Test-Path t/Ksiazkomat.exe.stary) } 20)
+Check 'stary plik posprzątany' (Until { -not (Test-Path t/*.stary*) } 20)
 Start-Sleep 12
 Check 'okno przejęte przez nową wersję' ((Invoke-RestMethod "$u/api/status").version -eq '1.1.0')
 Get-Process msedge | Stop-Process -Force
