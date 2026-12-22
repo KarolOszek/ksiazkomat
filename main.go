@@ -17,6 +17,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ksiazkomat/core"
@@ -52,6 +54,8 @@ type App struct {
 	updating bool
 	quit     chan struct{}
 	demo     bool
+	filling  atomic.Bool  // trwa uzupełnianie okładek
+	left     atomic.Int32 // ile książek zostało do sprawdzenia
 	syncedAt time.Time
 
 	thumbs chan struct{}
@@ -209,6 +213,9 @@ func (a *App) background() {
 
 // retryCovers dociąga okładki książek dodanych bez internetu.
 func (a *App) retryCovers() {
+	if !a.filling.CompareAndSwap(false, true) {
+		return
+	}
 	a.store.mu.Lock()
 	var todo []ReadBook
 	for _, b := range a.store.lib.Books {
@@ -218,10 +225,17 @@ func (a *App) retryCovers() {
 	}
 	a.store.mu.Unlock()
 	go func() {
-		for _, b := range todo[max(0, len(todo)-40):] {
-			a.attachCover(b, "")
-			time.Sleep(4 * time.Second) // Apple pozwala na ok. 20 zapytań na minutę
+		for i := len(todo) - 1; i >= 0; i-- { // od ostatnio dodanych
+			a.left.Store(int32(i + 1))
+			a.send("covers")
+			a.attachCover(todo[i], "")
+			if i > 0 {
+				time.Sleep(4 * time.Second) // Apple pozwala na ok. 20 zapytań na minutę
+			}
 		}
+		a.left.Store(0)
+		a.filling.Store(false)
+		a.send("covers")
 	}()
 }
 
@@ -315,7 +329,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		reply(w, map[string]any{"version": version, "demo": a.demo, "update": a.update, "ready": a.ready, "titles": a.idx.Len(), "synced": a.syncedAt.Format("2006-01-02")})
+		reply(w, map[string]any{"version": version, "demo": a.demo, "coversLeft": a.left.Load(), "update": a.update, "ready": a.ready, "titles": a.idx.Len(), "synced": a.syncedAt.Format("2006-01-02")})
 	})
 	m.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
 		bs := a.idx.Search(r.URL.Query().Get("q"), 30, time.Now().Year())
@@ -331,6 +345,28 @@ func (a *App) routes() http.Handler {
 		}
 		reply(w, map[string]bool{"ok": true})
 		time.AfterFunc(500*time.Millisecond, func() { close(a.quit) })
+	})
+	m.HandleFunc("POST /api/covers", func(w http.ResponseWriter, r *http.Request) {
+		a.retryCovers()
+		reply(w, map[string]bool{"ok": true})
+	})
+	m.HandleFunc("POST /api/books/{id}/image-search", func(w http.ResponseWriter, r *http.Request) {
+		a.store.mu.Lock()
+		b := a.store.lib.find(r.PathValue("id"))
+		q := ""
+		if b != nil {
+			q = b.Title + " " + b.Author + " okładka książki"
+		}
+		a.store.mu.Unlock()
+		if q == "" {
+			fail(w, errors.New("Tej książki nie ma już na liście."))
+			return
+		}
+		if err := openBrowser("https://www.google.com/search?" + url.Values{"udm": {"2"}, "q": {q}}.Encode()); err != nil {
+			fail(w, errors.New("Nie udało się otworzyć przeglądarki."))
+			return
+		}
+		reply(w, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("POST /api/demo", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.startDemo(); err != nil {

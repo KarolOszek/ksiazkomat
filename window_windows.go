@@ -29,8 +29,12 @@ func openWindow(url, dir string) (*exec.Cmd, error) {
 		}
 	}
 	// Ostatnia deska ratunku: domyślna przeglądarka.
-	c := exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	return c, c.Start()
+	return nil, openBrowser(url)
+}
+
+// openBrowser otwiera stronę w zwykłej przeglądarce użytkownika.
+func openBrowser(url string) error {
+	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
 func showError(msg string) {

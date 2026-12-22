@@ -13,4 +13,6 @@ func openWindow(url, dir string) (*exec.Cmd, error) {
 	return c, c.Start()
 }
 
+func openBrowser(url string) error { return exec.Command("xdg-open", url).Start() }
+
 func showError(msg string) { fmt.Fprintln(os.Stderr, msg) }

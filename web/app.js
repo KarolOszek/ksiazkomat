@@ -389,6 +389,19 @@ async function remove(b, undoOfAdd) {
 
 // ---- okienka ----
 function openDialog(content) { const d = $('#dlg'); $('#tip').hidden = true; d.replaceChildren(content); if (!d.open) d.showModal(); }
+let onPaste = null;
+document.addEventListener('paste', e => { if ($('#dlg').open && onPaste) onPaste(e); });
+$('#dlg').addEventListener('close', () => { onPaste = null; });
+
+// Jedno miejsce na wszystkie książki bez okładki: najpierw program szuka sam, resztę można wkleić.
+function missingCovers() {
+  const list = lib.books.filter(b => !b.cover), busy = status.coversLeft > 0;
+  openDialog(h('div', { class: 'dl', id: 'missing' }, h('h2', {}, 'Brakujące okładki'),
+    h('p', {}, !list.length ? 'Wszystkie książki mają okładki.' : busy ? `Szukam okładek w internecie. Zostało do sprawdzenia: ${status.coversLeft}. Możesz zamknąć to okienko, szukanie trwa dalej.` : `Bez okładki: ${books(list.length)}. Program może poszukać ich sam. Jeśli którejś nie znajdzie, kliknij książkę i wklej okładkę.`),
+    h('div', { class: 'miss' }, list.map(b => h('button', { class: 'book', onclick: () => edit(b) }, bookCover(b), h('span', { class: 't' }, b.title)))),
+    h('div', { class: 'act' }, h('button', { class: 'btn lite', onclick: () => $('#dlg').close() }, 'Zamknij'),
+      list.length > 0 && h('button', { class: 'btn', disabled: busy, onclick: async () => { try { await api('POST', 'api/covers'); await getStatus(); missingCovers(); } catch (x) { toast(x.message, { bad: 1 }); } } }, busy ? 'Szukam…' : 'Poszukaj automatycznie'))));
+}
 $('#dlg').addEventListener('mousedown', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 function manual() {
@@ -405,10 +418,13 @@ function edit(b, note) {
   const drawStars = () => stars.replaceChildren(...[1, 2, 3, 4, 5].map(i => h('button', { type: 'button', class: i <= rating ? 'on' : '', 'aria-label': `Ocena ${i} na 5`, 'aria-pressed': String(i === rating), onclick: () => { rating = rating === i ? 0 : i; drawStars(); stars.children[i - 1].focus(); } }, '★')));
   drawStars();
   const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, onchange: async () => {
-    const f = file.files[0]; if (!f) return;
-    try { lib = await api('POST', `api/books/${b.id}/cover`, f, true); b = lib.books.find(x => x.id === b.id) || b; cov.replaceChildren(bookCover(b)); render(); } catch (x) { err.textContent = x.message; }
+    put(file.files[0]);
   } });
   const cov = h('div', {}, bookCover(b));
+  const put = async f => {
+    if (!f || isNew) return;
+    try { lib = await api('POST', `api/books/${b.id}/cover`, f, true); b = lib.books.find(x => x.id === b.id) || b; cov.replaceChildren(bookCover(b)); err.textContent = ''; render(); toast('Okładka zapisana.'); } catch (x) { err.textContent = x.message; }
+  };
   const err = h('p', { class: 'err', role: 'alert' });
   const gs = genres.includes(b.genre) ? genres : [b.genre, ...genres];
   const save = async e => {
@@ -421,9 +437,17 @@ function edit(b, note) {
       $('#dlg').close(); render(); toast(isNew ? `Dodano „${nb.title}”.` : 'Zapisano zmiany.');
     } catch (x) { err.textContent = x.message; }
   };
+  const covers = h('div', { class: 'covbtn' },
+    h('button', { type: 'button', class: 'btn lite', onclick: () => file.click() }, 'Wybierz z dysku'),
+    h('button', { type: 'button', class: 'btn lite', onclick: async () => { try { await api('POST', `api/books/${b.id}/image-search`); how.hidden = false; } catch (x) { err.textContent = x.message; } } }, 'Znajdź w internecie'));
+  const how = h('p', { class: 'note', hidden: true }, 'W przeglądarce kliknij okładkę prawym przyciskiem i wybierz „Kopiuj obraz”. Potem wróć tutaj i naciśnij klawisze ', h('b', {}, 'Ctrl + V'), '.');
+  onPaste = e => {
+    const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/'));
+    if (f && !isNew) { e.preventDefault(); how.hidden = true; put(f); }
+  };
   openDialog(h('form', { class: 'dl', onsubmit: save }, h('h2', {}, isNew ? 'Nowa książka' : 'Książka na Twojej liście'), note && h('p', { class: 'note' }, note),
     h('div', { class: 'dl-b' },
-      h('div', { style: { display: 'grid', gap: '12px' } }, cov, file, !isNew && h('button', { type: 'button', class: 'btn lite', onclick: () => file.click() }, 'Zmień okładkę')),
+      h('div', { style: { display: 'grid', gap: '12px' } }, cov, file, !isNew && covers, !isNew && how),
       h('div', { class: 'form' },
         field('title', 'Tytuł', h('input', { required: true, value: b.title, maxlength: 300 }), 1),
         field('author', 'Autor', h('input', { value: b.author, maxlength: 200 }), 1),
@@ -444,6 +468,7 @@ $('#more').onclick = () => {
   } });
   const opt = (t, s, on, href) => h(href ? 'a' : 'button', { class: 'btn lite', onclick: on, href, download: href ? '' : null }, t, h('small', {}, s));
   openDialog(h('div', { class: 'dl' }, h('h2', {}, 'Więcej'), h('div', { class: 'opts' },
+    lib.books.some(b => !b.cover) && opt('Uzupełnij brakujące okładki', `Bez okładki: ${books(lib.books.filter(b => !b.cover).length)}`, missingCovers),
     opt('Zapisz listę do Excela', 'Plik z datami, tytułami, autorami i stronami', () => $('#dlg').close(), 'api/export.csv'),
     opt('Wydrukuj podsumowanie', 'Drukuje to, co widać na ekranie', () => { $('#dlg').close(); setTimeout(() => print(), 100); }),
     opt('Zrób kopię zapasową', 'Jeden plik z całą listą i okładkami, na przykład na pendrive', () => $('#dlg').close(), 'api/backup.json'),
@@ -520,7 +545,8 @@ function listen() {
   let lost;
   es.onopen = () => { clearTimeout(lost); lost = 0; $('#gone').hidden = true; getStatus().catch(() => {}); };
   es.onmessage = async e => {
-    if (e.data === 'library') { lib = await api('GET', 'api/library'); render(); }
+    if (e.data === 'library') { lib = await api('GET', 'api/library'); render(); if ($('#dlg').open && $('#missing')) missingCovers(); }
+    if (e.data === 'covers') { await getStatus(); if ($('#dlg').open && $('#missing')) missingCovers(); }
     if (e.data === 'status') { await getStatus(); if (S.open && S.q) type(S.q); }
   };
   es.onerror = () => { lost ||= setTimeout(() => { $('#gone').hidden = false; }, updating ? 45000 : 8000); };

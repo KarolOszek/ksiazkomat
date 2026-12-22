@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $h = @{ 'X-Ksiazkomat' = '1' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Shot($n) {
@@ -23,6 +24,11 @@ Invoke-RestMethod "$u/api/demo" -Method Post -Headers $h | Out-Null
 $pa = Until { Get-Content "$d/pokaz/okno.txt" }
 Check 'pokaz otwarty osobno' (Until { (Invoke-RestMethod "http://$pa/api/library").books.Count -gt 25 })
 Start-Sleep 25; Shot '2-pokaz'
+Until { (Invoke-RestMethod "http://$pa/api/status").coversLeft -eq 0 } 360 | Out-Null
+$cov = @((Invoke-RestMethod "http://$pa/api/library").books | Where-Object cover)
+"Okładki w pokazie: $($cov.Count) z 32, brak: $(((Invoke-RestMethod "http://$pa/api/library").books | Where-Object { -not $_.cover } | ForEach-Object title) -join ', ')"
+Check 'okładki pobierają się same' ($cov.Count -ge 24)
+Shot '3-okladki'
 Check 'prawdziwa lista bez zmian' ((Invoke-RestMethod "$u/api/library").books.Count -eq 1)
 Get-CimInstance Win32_Process -Filter "name='msedge.exe'" | Where-Object CommandLine -like '*pokaz*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Check 'pokaz kończy pracę po zamknięciu okna' (Until { @(Get-Process Ksiazkomat).Count -eq 1 } 30)
