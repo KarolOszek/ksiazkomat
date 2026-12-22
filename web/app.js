@@ -265,7 +265,8 @@ function viewMonth() {
   finder(),
   h('div', { class: 'months noprint', role: 'group', 'aria-label': 'Wybierz miesiąc' }, MONS.map((s, i) => { const n = inMonth(y, i).length; return h('button', { 'aria-pressed': String(i === m), disabled: future(y, i), 'aria-label': `${MON[i]} ${y}, ${books(n)}`, onclick: () => openMonth(y, i) }, cap(s), h('small', {}, n ? books(n) : '–')); }))];
   if (!list.length) {
-    out.push(h('section', { class: 'card empty' }, h('img', { src: 'ikona.svg', alt: '' }), h('h2', {}, `W ${MONL[m]} ${y} nie ma jeszcze żadnej książki`), h('p', {}, 'Zacznij pisać tytuł albo nazwisko autora w zielonym polu powyżej. Pojawią się podpowiedzi, wystarczy kliknąć właściwą.')));
+    out.push(h('section', { class: 'card empty' }, h('img', { src: 'ikona.svg', alt: '' }), h('h2', {}, `W ${MONL[m]} ${y} nie ma jeszcze żadnej książki`), h('p', {}, 'Zacznij pisać tytuł albo nazwisko autora w zielonym polu powyżej. Pojawią się podpowiedzi, wystarczy kliknąć właściwą.'),
+      !lib.books.length && !status.demo && h('button', { class: 'btn lite', onclick: demo }, 'Zobacz pokaz na testowych książkach')));
     return out;
   }
   out.push(hero(list, `w ${MONL[m]} ${y}`), h('div', { class: 'two' }, calendar(list), donut(list)), shelf(list),
@@ -435,6 +436,7 @@ function edit(b, note) {
   (note ? F.pages : isNew ? (b.title ? F.author : F.title) : F.title).focus();
 }
 
+async function demo() { $('#dlg').close(); try { await api('POST', 'api/demo'); toast('Otwieram pokaz w drugim oknie.'); } catch (x) { toast(x.message, { bad: 1 }); } }
 $('#more').onclick = () => {
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
     const f = file.files[0]; if (!f) return;
@@ -446,7 +448,8 @@ $('#more').onclick = () => {
     opt('Wydrukuj podsumowanie', 'Drukuje to, co widać na ekranie', () => { $('#dlg').close(); setTimeout(() => print(), 100); }),
     opt('Zrób kopię zapasową', 'Jeden plik z całą listą i okładkami, na przykład na pendrive', () => $('#dlg').close(), 'api/backup.json'),
     opt('Wczytaj kopię zapasową', 'Na nowym komputerze albo gdy coś zginęło', () => file.click()),
-    opt('Sprawdź aktualizacje', `Masz wersję ${status.version}`, async () => { $('#dlg').close(); try { await api('POST', 'api/update/check'); await getStatus(); if (status.update) { updHidden = ''; drawUpdate(); scrollTo(0, 0); } else toast('Masz najnowszą wersję.'); } catch (x) { toast(x.message, { bad: 1 }); } }), file),
+    !status.demo && opt('Pokaz na testowych książkach', 'Otwiera drugie okno z przykładową listą do wypróbowania', demo),
+    !status.demo && opt('Sprawdź aktualizacje', `Masz wersję ${status.version}`, async () => { $('#dlg').close(); try { await api('POST', 'api/update/check'); await getStatus(); if (status.update) { updHidden = ''; drawUpdate(); scrollTo(0, 0); } else toast('Masz najnowszą wersję.'); } catch (x) { toast(x.message, { bad: 1 }); } }), file),
     h('p', { class: 'sub' }, status.ready ? `W podpowiedziach: ${num(status.titles)} tytułów z katalogu Biblioteki Narodowej, stan na ${dateWords(status.synced)}. Do tego wyszukiwanie na żywo w Open Library i Apple Books.` : 'Wczytuję bazę tytułów…'),
     h('div', { class: 'act' }, h('button', { class: 'btn', onclick: () => $('#dlg').close() }, 'Zamknij'))));
 };
@@ -459,6 +462,7 @@ $('#text-size').onclick = async () => {
 // ---- aktualizacje ----
 let updHidden = '', updating = false;
 function drawUpdate() {
+  if (status.demo) { $('#upd').hidden = false; $('#upd').replaceChildren(h('div', { class: 'upd' }, h('div', {}, h('b', {}, 'To jest pokaz na testowych książkach. '), 'Klikaj i zmieniaj wszystko śmiało. Twoja prawdziwa lista jest osobno i nic się z nią nie stanie.'))); return; }
   const u = status.update, box = $('#upd');
   box.hidden = !u || updHidden === u.version;
   if (box.hidden) return;

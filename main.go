@@ -51,6 +51,7 @@ type App struct {
 	update   *release
 	updating bool
 	quit     chan struct{}
+	demo     bool
 	syncedAt time.Time
 
 	thumbs chan struct{}
@@ -69,14 +70,18 @@ func main() {
 	port := flag.Int("port", 0, "stały port (0 = dowolny wolny)")
 	noWin := flag.Bool("bez-okna", false, "nie otwieraj okna i nie zamykaj się samoczynnie")
 	after := flag.Bool("po-aktualizacji", false, "przejmij okno poprzedniej wersji")
+	demo := flag.Bool("pokaz", false, "pokaz na testowych książkach, bez dotykania prawdziwej listy")
 	flag.Parse()
-	if err := run(*dir, *port, *noWin, *after); err != nil {
+	if *demo {
+		*dir = filepath.Join(*dir, "pokaz")
+	}
+	if err := run(*dir, *port, *noWin, *after, *demo); err != nil {
 		showError("Książkomat nie mógł się uruchomić.\n\n" + err.Error())
 		os.Exit(1)
 	}
 }
 
-func run(dir string, port int, noWin, after bool) error {
+func run(dir string, port int, noWin, after, demo bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -107,11 +112,16 @@ func run(dir string, port int, noWin, after bool) error {
 		return err
 	}
 	// Dane czytamy dopiero, gdy adres jest nasz, czyli żadna inna kopia programu już nic nie zapisze.
+	if demo {
+		if err := seedDemo(dir); err != nil {
+			return err
+		}
+	}
 	store, err := OpenStore(dir)
 	if err != nil {
 		return err
 	}
-	a := &App{quit: make(chan struct{}), dir: dir, store: store, idx: &core.Index{}, addr: ln.Addr().String(),
+	a := &App{demo: demo, quit: make(chan struct{}), dir: dir, store: store, idx: &core.Index{}, addr: ln.Addr().String(),
 		clients: map[chan string]bool{}, lastGone: time.Now().Add(90 * time.Second), thumbs: make(chan struct{}, 4)}
 	os.WriteFile(portFile, []byte(a.addr), 0o644)
 	defer func() {
@@ -121,7 +131,9 @@ func run(dir string, port int, noWin, after bool) error {
 		}
 	}()
 	go a.background()
-	go a.watchUpdates()
+	if !demo {
+		go a.watchUpdates()
+	}
 
 	srv := &http.Server{Handler: a.guard(a.routes()), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
@@ -303,7 +315,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		reply(w, map[string]any{"version": version, "update": a.update, "ready": a.ready, "titles": a.idx.Len(), "synced": a.syncedAt.Format("2006-01-02")})
+		reply(w, map[string]any{"version": version, "demo": a.demo, "update": a.update, "ready": a.ready, "titles": a.idx.Len(), "synced": a.syncedAt.Format("2006-01-02")})
 	})
 	m.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
 		bs := a.idx.Search(r.URL.Query().Get("q"), 30, time.Now().Year())
@@ -319,6 +331,13 @@ func (a *App) routes() http.Handler {
 		}
 		reply(w, map[string]bool{"ok": true})
 		time.AfterFunc(500*time.Millisecond, func() { close(a.quit) })
+	})
+	m.HandleFunc("POST /api/demo", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.startDemo(); err != nil {
+			fail(w, errors.New("Nie udało się otworzyć pokazu."))
+			return
+		}
+		reply(w, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.findUpdate(r.Context()); err != nil {

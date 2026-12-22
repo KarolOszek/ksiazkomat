@@ -1,0 +1,34 @@
+# Uruchamia prawdziwy plik .exe na Windowsie: okno, pokaz, dodawanie, aktualizacja, zamykanie.
+name: Test na Windowsie
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/tc-hib/go-winres@v0.3.3
+      - run: go test ./...
+      - name: Zbuduj dwie wersje i lokalne „wydanie”
+        shell: bash
+        run: |
+          "$(go env GOPATH)/bin/go-winres" make --in winres/winres.json --arch amd64
+          B="-H windowsgui -X main.apiBase=http://127.0.0.1:8200/repos/"
+          mkdir -p t/www/repos/KarolOszek/ksiazkomat/releases
+          go build -trimpath -ldflags "$B -X main.version=1.0.0" -o t/Ksiazkomat.exe .
+          go build -trimpath -ldflags "$B -X main.version=1.1.0" -o t/www/Ksiazkomat.exe .
+          S=$(sha256sum t/www/Ksiazkomat.exe | cut -d' ' -f1); Z=$(stat -c %s t/www/Ksiazkomat.exe)
+          echo "{\"tag_name\":\"v1.1.0\",\"body\":\"Test\",\"assets\":[{\"name\":\"Ksiazkomat.exe\",\"browser_download_url\":\"http://127.0.0.1:8200/Ksiazkomat.exe\",\"digest\":\"sha256:$S\",\"size\":$Z}]}" > t/www/repos/KarolOszek/ksiazkomat/releases/latest
+      - name: Sprawdź działanie
+        shell: pwsh
+        run: ./test-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zrzuty
+          path: t/*.png

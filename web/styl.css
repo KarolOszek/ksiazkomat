@@ -61,7 +61,7 @@ main>.wrap{display:grid;gap:26px}
 .find :focus-visible{outline:4px solid var(--sun);outline-offset:2px;border-radius:14px}
 .box{position:relative}
 .drop{position:absolute;left:0;right:0;top:calc(100% + 10px);background:#fff;color:var(--ink);border-radius:16px;box-shadow:0 18px 50px #0b2a2466;overflow:hidden}
-.drop ul{list-style:none;margin:0;padding:8px;max-height:min(58vh,560px);overflow:auto}
+.drop ul{list-style:none;margin:0;padding:8px;max-height:clamp(230px,calc(100vh - 420px),560px);overflow:auto}
 .drop li{display:grid;grid-template-columns:50px 1fr auto;gap:16px;align-items:center;padding:8px 12px;border-radius:12px;cursor:pointer}
 .drop li[aria-selected=true]{background:#dcebe6}
 .drop .t{font-weight:700;font-size:1.08rem;line-height:1.3}
