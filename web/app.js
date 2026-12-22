@@ -525,7 +525,7 @@ $('#more').onclick = () => {
   const opt = (t, s, on, href) => h(href ? 'a' : 'button', { class: 'btn lite', onclick: on, href, download: href ? '' : null }, t, h('small', {}, s));
   openDialog(h('div', { class: 'dl' }, h('h2', {}, 'Więcej'), h('div', { class: 'opts' },
     [...lib.books, ...lib.want].some(b => !b.cover) && opt('Uzupełnij brakujące okładki', `Bez okładki: ${books([...lib.books, ...lib.want].filter(b => !b.cover).length)}`, missingCovers),
-    opt('Zapisz listę do Excela', 'Plik z datami, tytułami, autorami i stronami', () => $('#dlg').close(), 'api/export.csv'),
+    opt('Zapisz listę do Excela', 'Gotowa tabela, otwiera się też w LibreOffice i Arkuszach Google', () => $('#dlg').close(), 'api/export.xlsx'),
     opt('Wydrukuj podsumowanie', 'Drukuje to, co widać na ekranie', () => { $('#dlg').close(); setTimeout(() => print(), 100); }),
     opt('Zrób kopię zapasową', 'Jeden plik z całą listą i okładkami, na przykład na pendrive', () => $('#dlg').close(), 'api/backup.json'),
     opt('Wczytaj kopię zapasową', 'Na nowym komputerze albo gdy coś zginęło', () => file.click()),

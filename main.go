@@ -7,7 +7,6 @@ import (
 	"compress/gzip"
 	"context"
 	"embed"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,7 +21,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -397,7 +395,7 @@ func (a *App) routes() http.Handler {
 		http.ServeFile(w, r, filepath.Join(a.dir, "okladki", n))
 	})
 	m.HandleFunc("GET /api/events", a.events)
-	m.HandleFunc("GET /api/export.csv", a.exportCSV)
+	m.HandleFunc("GET /api/export.xlsx", a.exportXLSX)
 	m.HandleFunc("GET /api/backup.json", a.backup)
 
 	add := func(w http.ResponseWriter, r *http.Request, want bool) {
@@ -630,37 +628,6 @@ func (a *App) snapshot() Library {
 	var l Library
 	json.Unmarshal(a.store.JSON(), &l)
 	return l
-}
-
-// csvSafe nie pozwala, by Excel potraktował tytuł jak formułę.
-func csvSafe(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
-		return "'" + s
-	}
-	return s
-}
-
-func (a *App) exportCSV(w http.ResponseWriter, r *http.Request) {
-	l := a.snapshot()
-	sort.SliceStable(l.Books, func(i, j int) bool { return l.Books[i].Date < l.Books[j].Date })
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="Ksiazkomat-lista.csv"`)
-	io.WriteString(w, "\ufeff")
-	c := csv.NewWriter(w)
-	c.Comma = ';'
-	c.UseCRLF = true
-	c.Write([]string{"Data przeczytania", "Tytuł", "Autor", "Gatunek", "Liczba stron", "Ocena", "Notatka", "ISBN"})
-	for _, b := range l.Books {
-		rate, pages := "", ""
-		if b.Rating > 0 {
-			rate = strconv.Itoa(b.Rating)
-		}
-		if b.Pages > 0 {
-			pages = strconv.Itoa(b.Pages)
-		}
-		c.Write([]string{b.Date, csvSafe(b.Title), csvSafe(b.Author), csvSafe(b.Genre), pages, rate, csvSafe(b.Note), b.ISBN})
-	}
-	c.Flush()
 }
 
 type backupFile struct {
